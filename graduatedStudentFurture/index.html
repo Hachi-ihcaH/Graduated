@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>导师学生毕业去向</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <style>
+    .card-hover {
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+    .card-hover:hover {
+      transform: translateY(-4px);
+      box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
+    }
+    .destination-tag {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.35rem 0.75rem;
+      border-radius: 9999px;
+      font-weight: 600;
+      font-size: 0.9rem;
+    }
+    .destination-深造 { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; }
+    .destination-就业 { background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%); color: white; }
+    .destination-自主创业 { background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%); color: white; }
+  </style>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-slate-50 via-slate-100 to-slate-200">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 py-8">
+    <!-- 标题 -->
+    <header class="text-center mb-10">
+      <h1 class="text-3xl sm:text-4xl font-bold text-slate-800 tracking-tight">导师学生毕业去向</h1>
+      <p class="mt-2 text-slate-600">Graduation Destinations</p>
+    </header>
+
+    <!-- 统计概览 -->
+    <section class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
+      <div class="bg-white/80 backdrop-blur rounded-2xl shadow-lg border border-slate-200/60 p-5 text-center">
+        <p class="text-slate-500 text-sm font-medium uppercase tracking-wider">已毕业总人数</p>
+        <p id="stat-total" class="text-3xl font-bold text-slate-800 mt-1">--</p>
+      </div>
+      <div class="bg-white/80 backdrop-blur rounded-2xl shadow-lg border border-slate-200/60 p-5 text-center">
+        <p class="text-slate-500 text-sm font-medium uppercase tracking-wider">深造比例</p>
+        <p id="stat-study" class="text-3xl font-bold text-indigo-600 mt-1">--</p>
+      </div>
+      <div class="bg-white/80 backdrop-blur rounded-2xl shadow-lg border border-slate-200/60 p-5 text-center">
+        <p class="text-slate-500 text-sm font-medium uppercase tracking-wider">入职名企/名校人数</p>
+        <p id="stat-famous" class="text-3xl font-bold text-emerald-600 mt-1">--</p>
+      </div>
+    </section>
+
+    <!-- 筛选器 -->
+    <section class="bg-white/80 backdrop-blur rounded-2xl shadow-lg border border-slate-200/60 p-5 mb-8">
+      <div class="flex flex-wrap items-center gap-4">
+        <span class="text-slate-600 font-medium">筛选：</span>
+        <div class="flex flex-wrap gap-3">
+          <label class="flex items-center gap-2">
+            <span class="text-slate-600 text-sm">毕业年份</span>
+            <select id="filter-year" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-800 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+              <option value="">全部</option>
+            </select>
+          </label>
+          <label class="flex items-center gap-2">
+            <span class="text-slate-600 text-sm">去向类型</span>
+            <select id="filter-type" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-800 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+              <option value="">全部</option>
+              <option value="深造">深造</option>
+              <option value="就业">就业</option>
+              <option value="自主创业">自主创业</option>
+            </select>
+          </label>
+          <button id="btn-reset" class="rounded-lg bg-slate-200 text-slate-700 px-4 py-2 hover:bg-slate-300 transition">重置</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 加载与错误 -->
+    <div id="loading" class="text-center py-12 text-slate-500">正在加载数据...</div>
+    <div id="error" class="hidden text-center py-8 text-red-600 bg-red-50 rounded-xl border border-red-200"></div>
+
+    <!-- 卡片列表 -->
+    <section id="card-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 hidden"></section>
+    <div id="no-result" class="hidden text-center py-12 text-slate-500">暂无符合条件的数据</div>
+  </div>
+
+  <script>
+    // 名企/名校关键词（用于统计“入职名企人数”）
+    const FAMOUS_KEYWORDS = [
+      '华为', '腾讯', '阿里巴巴', '阿里', '字节跳动', '字节', '百度', '美团', '京东', '网易', '微软', '谷歌', 'Google', '苹果', 'Apple',
+      '清华大学', '清华', '北京大学', '北大', '浙江大学', '浙大', '上海交通大学', '上交', '复旦大学', '复旦', '中国科学技术大学', '中科大',
+      'MIT', '斯坦福', 'Stanford', '哈佛', 'Harvard', '牛津', '剑桥', 'Cambridge', '牛津大学', '剑桥大学'
+    ];
+
+    // 表头映射（兼容中英文与不同列名）
+    const HEADERS = {
+      name: ['姓名', 'name', '名字'],
+      year: ['毕业年份', '年份', 'year'],
+      degree: ['学位', 'degree'],
+      type: ['去向类型', '类型', 'type'],
+      destination: ['毕业去向', '去向', 'destination'],
+      motto: ['座右铭', 'motto', '个人座右铭']
+    };
+
+    let rawData = [];
+
+    function findColumn(row, keys) {
+      for (const key of Object.keys(row)) {
+        const k = (key || '').toString().trim();
+        for (const h of keys) {
+          if (k === h || k.toLowerCase() === h.toLowerCase()) return key;
+        }
+      }
+      return null;
+    }
+
+    function parseSheet(workbook) {
+      const sheet = workbook.Sheets[workbook.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+      if (!rows.length) return [];
+
+      const first = rows[0];
+      const get = (keys) => {
+        const col = findColumn(first, keys);
+        return col ? (row => (row[col] != null ? String(row[col]).trim() : '')) : () => '';
+      };
+
+      const getName = get(HEADERS.name);
+      const getYear = get(HEADERS.year);
+      const getDegree = get(HEADERS.degree);
+      const getType = get(HEADERS.type);
+      const getDest = get(HEADERS.destination);
+      const getMotto = get(HEADERS.motto);
+
+      return rows.map(row => ({
+        name: getName(row) || '—',
+        year: getYear(row) || '—',
+        degree: getDegree(row) || '—',
+        type: getType(row) || '—',
+        destination: getDest(row) || '—',
+        motto: getMotto(row) || ''
+      })).filter(item => item.name !== '—' || item.destination !== '—');
+    }
+
+    function isFamous(text) {
+      if (!text) return false;
+      const t = text.toLowerCase();
+      return FAMOUS_KEYWORDS.some(k => t.includes(k.toLowerCase()));
+    }
+
+    function updateStats(data) {
+      const total = data.length;
+      const study = data.filter(d => d.type === '深造').length;
+      const studyRatio = total ? ((study / total) * 100).toFixed(1) + '%' : '0%';
+      const famous = data.filter(d => isFamous(d.destination)).length;
+
+      document.getElementById('stat-total').textContent = total;
+      document.getElementById('stat-study').textContent = studyRatio;
+      document.getElementById('stat-famous').textContent = famous;
+    }
+
+    function fillYearFilter(data) {
+      const years = [...new Set(data.map(d => d.year).filter(Boolean))].sort((a, b) => String(b).localeCompare(String(a)));
+      const sel = document.getElementById('filter-year');
+      sel.innerHTML = '<option value="">全部</option>';
+      years.forEach(y => {
+        const opt = document.createElement('option');
+        opt.value = y;
+        opt.textContent = y;
+        sel.appendChild(opt);
+      });
+    }
+
+    function renderCards(data) {
+      const list = document.getElementById('card-list');
+      const noResult = document.getElementById('no-result');
+      list.innerHTML = '';
+      list.classList.remove('hidden');
+      noResult.classList.add('hidden');
+
+      if (!data.length) {
+        list.classList.add('hidden');
+        noResult.classList.remove('hidden');
+        return;
+      }
+
+      data.forEach(item => {
+        const card = document.createElement('div');
+        card.className = 'card-hover bg-white rounded-2xl shadow-md border border-slate-200/60 overflow-hidden';
+        const typeClass = (item.type && item.type.trim()) ? `destination-${item.type.trim()}` : 'destination-就业';
+        card.innerHTML = `
+          <div class="p-5">
+            <div class="flex items-start justify-between gap-2">
+              <h3 class="text-lg font-bold text-slate-800">${escapeHtml(item.name)}</h3>
+              <span class="text-xs text-slate-400 whitespace-nowrap">${escapeHtml(item.year)} · ${escapeHtml(item.degree)}</span>
+            </div>
+            <div class="mt-3">
+              <span class="destination-tag ${typeClass}">${escapeHtml(item.destination)}</span>
+            </div>
+            ${item.motto ? `<p class="mt-3 text-slate-600 text-sm italic border-l-2 border-slate-300 pl-3">${escapeHtml(item.motto)}</p>` : ''}
+          </div>
+        `;
+        list.appendChild(card);
+      });
+    }
+
+    function escapeHtml(s) {
+      const div = document.createElement('div');
+      div.textContent = s;
+      return div.innerHTML;
+    }
+
+    function applyFilters() {
+      const year = document.getElementById('filter-year').value;
+      const type = document.getElementById('filter-type').value;
+      let data = rawData;
+      if (year) data = data.filter(d => d.year === year);
+      if (type) data = data.filter(d => d.type === type);
+      updateStats(data);
+      renderCards(data);
+    }
+
+    function showError(msg) {
+      document.getElementById('loading').classList.add('hidden');
+      document.getElementById('card-list').classList.add('hidden');
+      const err = document.getElementById('error');
+      err.textContent = msg;
+      err.classList.remove('hidden');
+    }
+
+    function showContent() {
+      document.getElementById('loading').classList.add('hidden');
+      document.getElementById('error').classList.add('hidden');
+    }
+
+    // 内置示例数据（无 data.xlsx 时使用）
+    const fallbackData = [
+      { name: '张明', year: '2024', degree: '硕士', type: '就业', destination: '华为', motto: '行胜于言' },
+      { name: '李华', year: '2024', degree: '博士', type: '深造', destination: '清华大学', motto: '自强不息' },
+      { name: '王芳', year: '2023', degree: '硕士', type: '就业', destination: '腾讯', motto: '' },
+      { name: '刘洋', year: '2023', degree: '博士', type: '深造', destination: 'MIT', motto: 'Think different' },
+      { name: '陈静', year: '2022', degree: '硕士', type: '自主创业', destination: '某科技公司', motto: '敢为人先' }
+    ];
+
+    function init(data) {
+      rawData = data;
+      showContent();
+      fillYearFilter(rawData);
+      applyFilters();
+
+      document.getElementById('filter-year').addEventListener('change', applyFilters);
+      document.getElementById('filter-type').addEventListener('change', applyFilters);
+      document.getElementById('btn-reset').addEventListener('click', () => {
+        document.getElementById('filter-year').value = '';
+        document.getElementById('filter-type').value = '';
+        applyFilters();
+      });
+    }
+
+    function loadData() {
+      fetch('data.xlsx')
+        .then(res => {
+          if (!res.ok) throw new Error('未找到 data.xlsx，使用示例数据展示。请将 data.xlsx 放在项目根目录并刷新。');
+          return res.arrayBuffer();
+        })
+        .then(ab => {
+          const wb = XLSX.read(ab, { type: 'array' });
+          const data = parseSheet(wb);
+          if (!data.length) throw new Error('data.xlsx 中无有效数据，请检查表头与数据行。');
+          init(data);
+        })
+        .catch(err => {
+          console.warn(err);
+          init(fallbackData);
+          showContent();
+        });
+    }
+
+    loadData();
+  </script>
+</body>
+</html>

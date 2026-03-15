@@ -1,0 +1,1 @@
+import{r}from"./request-C_-cJnWn.js";function n(){return r.get("/user/me")}function o(e){return r.put("/user/me",e)}function u(e){return r.patch("/user/me/password",{oldUsername:e.oldUsername,oldPassword:e.oldPassword,newUsername:e.newUsername||"",newPassword:e.newPassword})}export{u as a,n as g,o as u};
